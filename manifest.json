@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "LastSticker: рейтинг в обмене",
-  "version": "0.1.1",
-  "description": "Показывает рейтинг спроса и предложения рядом с номерами карточек в окне обмена LastSticker.",
+  "name": "LS-PRO-exchanger",
+  "version": "0.2.0",
+  "description": "Интерактивный подбор обмена и рейтинг карточек на LastSticker.",
   "content_scripts": [
     {
       "matches": [
