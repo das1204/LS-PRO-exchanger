@@ -1,4 +1,10 @@
 
+<p align="center">
+  <a href="https://www.laststicker.ru/">
+    <img src="https://www.laststicker.ru/i/ls-logo-hd.png" alt="LastSticker" width="230">
+  </a>
+</p>
+
 <h1 align="center">LS-PRO-exchanger</h1>
 
 <p align="center">Помощник для подбора обменов на LastSticker</p>
