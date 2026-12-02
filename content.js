@@ -61,6 +61,7 @@
     const cardLinks = [];
     let currentCollection = "";
     let currentCollectionName = "";
+    let currentCardType = "";
     function visit(node) {
       if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "A") {
         if (isCollectionUrl(node.href)) {
@@ -70,14 +71,17 @@
         }
         const cardId = getCardIdFromUrl(node.href);
         if (currentCollection && cardId) cardLinks.push({
-          element: node, id: cardId, collection: currentCollection, collectionName: currentCollectionName, side
+          element: node, id: cardId, collection: currentCollection, collectionName: currentCollectionName, side,
+          cardType: currentCardType
         });
         return;
       }
       if (node.nodeType === Node.TEXT_NODE) {
-        if (currentCollection && node.data.trim()) segments.push({
-          node, collection: currentCollection, collectionName: currentCollectionName, side
-        });
+        if (currentCollection && node.data.trim()) {
+          const typePrefix = node.data.match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*/u);
+          if (typePrefix) currentCardType = typePrefix[1].trim();
+          segments.push({ node, collection: currentCollection, collectionName: currentCollectionName, side, cardType: currentCardType });
+        }
         return;
       }
       for (const child of node.childNodes) visit(child);
@@ -115,13 +119,14 @@
       if (cells.length <= Math.max(numberIndex, ratingIndex)) continue;
       const id = normalizeId(cells[numberIndex].textContent);
       const rating = cells[ratingIndex].textContent.trim();
-      if (!/^[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?$/.test(id) || !/^\d+(?:[.,]\d+)?$/.test(rating)) continue;
+      if (!/^[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?$/.test(id)) continue;
+      const hasRating = /^\d+(?:[.,]\d+)?$/.test(rating);
       const ratingCell = cells[ratingIndex];
       const colorSource = ratingCell.querySelector("[style], [color]") || ratingCell;
       const colorClasses = [...new Set([...ratingCell.classList, ...colorSource.classList])]
         .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));
       ratings.set(id, {
-        value: rating,
+        value: hasRating ? rating : "",
         color: colorSource.style?.color || colorSource.getAttribute("color") || "",
         colorClasses,
         sought: soughtIndex >= 0 ? cells[soughtIndex]?.textContent.trim() : "",
@@ -194,7 +199,7 @@
     return button;
   }
   function decorateTextNode(segment, ratings) {
-    const { node, collection, collectionName, side } = segment;
+    const { node, collection, collectionName, side, cardType } = segment;
     if (!node.isConnected || node.parentElement?.closest("." + BADGE_CLASS + ", ." + SELECTABLE_CLASS)) return 0;
     const original = node.data;
     const expression = /[A-Za-z0-9][A-Za-z0-9._-]{0,62}/g;
@@ -206,12 +211,13 @@
       const end = match.index + match[0].length;
       const spaces = original.slice(end).match(/^\s*/)?.[0].length || 0;
       const terminator = original[end + spaces];
-      if (terminator !== undefined && !/[,;.]|\s/.test(terminator)) continue;
+      if (terminator !== undefined && !/[,;.()]|\s/.test(terminator)) continue;
       if (original[end] === ":") continue;
+      const rating = ratings.get(normalizeId(match[0]));
+      if (!rating) continue;
       fragment.append(document.createTextNode(original.slice(last, match.index)));
       const id = match[0];
-      const rating = ratings.get(normalizeId(id));
-      fragment.append(makeTopSticker({ id, collection, collectionName, side, rating }, rating, id));
+      fragment.append(makeTopSticker({ id, collection, collectionName, side, rating, cardType }, rating, id));
       last = end;
       added += 1;
     }
@@ -221,11 +227,12 @@
     return added;
   }
   function decorateCardLink(link, ratings) {
-    const { element, id, collection, collectionName, side } = link;
+    const { element, id, collection, collectionName, side, cardType } = link;
     if (element.dataset.lspeBound === "true") return 0;
-    element.dataset.lspeBound = "true";
     const rating = ratings.get(normalizeId(id));
-    const entry = { id, collection, collectionName, side, rating };
+    if (!rating) return 0;
+    element.dataset.lspeBound = "true";
+    const entry = { id, collection, collectionName, side, rating, cardType };
     element.dataset.lspeKey = selectionKey(collection, id);
     element.dataset.lspeSide = side;
     element.dataset.lspeCollection = collection;
@@ -250,8 +257,9 @@
   function collectionGroups(entries) {
     const groups = new Map();
     for (const entry of entries) {
-      if (!groups.has(entry.collection)) groups.set(entry.collection, { name: entry.collectionName, items: [] });
-      groups.get(entry.collection).items.push(entry);
+      const key = entry.collection + "\u001f" + (entry.cardType || "");
+      if (!groups.has(key)) groups.set(key, { name: entry.collectionName, cardType: entry.cardType || "", items: [] });
+      groups.get(key).items.push(entry);
     }
     return [...groups.values()].map((group) => ({
       ...group,
@@ -269,7 +277,7 @@
       groupElement.className = "lspe-collection-group";
       const heading = document.createElement("strong");
       heading.className = "lspe-collection-name";
-      heading.textContent = group.name + " (" + group.items.length + ")";
+      heading.textContent = group.name + (group.cardType ? " · " + group.cardType : "") + " (" + group.items.length + ")";
       groupElement.append(heading);
       const list = document.createElement("div");
       list.className = "lspe-proposal-items";
@@ -277,7 +285,7 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className = "lspe-proposal-item";
-        button.textContent = entry.id;
+        button.textContent = (entry.cardType ? entry.cardType + ": " : "") + entry.id;
         button.title = "Нажмите, чтобы убрать карточку из предложения";
         const badge = makeRatingBadge(entry.rating);
         if (badge) button.append(badge);
@@ -340,16 +348,16 @@
     prepareButton.insertAdjacentElement("afterend", status);
     renderProposalTable();
   }
-  function formatSideMessage(side, title, emptyLabel) {
+  function formatSideMessage(side, title) {
     const items = [...selected[side].values()];
-    if (!items.length) return title + " (0 шт.):\n— " + emptyLabel;
+    if (!items.length) return title + " (0 шт.):\nничего не выбрано";
     const lines = [title + " (" + items.length + " шт.):"];
     for (const group of collectionGroups(items)) {
       const stickers = group.items.map((entry) => {
         const rating = entry.rating ? " (" + displayRating(entry.rating.value) + ")" : "";
-        return entry.id + rating;
+        return (entry.cardType ? entry.cardType + " " : "") + entry.id + rating;
       });
-      lines.push("— " + group.name + ": " + stickers.join(", "));
+      lines.push(group.name + ": " + stickers.join(", "));
     }
     return lines.join("\n");
   }
@@ -357,9 +365,9 @@
     return [
       "Добрый день! Предлагаю обмен:",
       "",
-      formatSideMessage("fromMe", "От меня", "ничего не выбрано"),
+      formatSideMessage("fromMe", "От меня"),
       "",
-      formatSideMessage("fromYou", "От Вас", "ничего не выбрано"),
+      formatSideMessage("fromYou", "От Вас"),
       "",
       "Предложение составлено при помощи " + PRODUCT_NAME + " (" + PROJECT_LINK_PLACEHOLDER + ")."
     ].join("\n");
