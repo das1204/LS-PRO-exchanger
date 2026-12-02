@@ -1,8 +1,3 @@
-<p align="center">
-  <a href="https://www.laststicker.ru/">
-    <img src="assets/ls-pro-exchanger.svg" alt="LS PRO exchanger" width="420">
-  </a>
-</p>
 
 <h1 align="center">LS-PRO-exchanger</h1>
 
