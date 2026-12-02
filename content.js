@@ -2,9 +2,7 @@
   "use strict";
 
   const BADGE_CLASS = "lsr-rating";
-  const ROOT_ID = "lsr-rating-note";
   const checklistCache = new Map();
-  let running = false;
 
   const normalizeId = (value) => String(value || "")
     .replace(/\u00a0/g, " ")
@@ -26,22 +24,6 @@
       ? new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(number)
       : String(value).trim();
   };
-
-  function addNote(message, state = "info") {
-    let note = document.getElementById(ROOT_ID);
-    if (!note) {
-      note = document.createElement("div");
-      note.id = ROOT_ID;
-      note.setAttribute("role", "status");
-      const heading = [...document.querySelectorAll("h1,h2,h3")]
-        .find((element) => /возможный обмен с коллекционером/i.test(element.textContent));
-      const table = [...document.querySelectorAll("table")]
-        .find((element) => /нужно от вас/i.test(element.textContent) && /вам нужно/i.test(element.textContent));
-      (heading || table || document.body).insertAdjacentElement(heading || table ? "afterend" : "afterbegin", note);
-    }
-    note.dataset.state = state;
-    note.textContent = message;
-  }
 
   function locateExchangeCells() {
     const exchangeTable = [...document.querySelectorAll("table")].find((table) => {
@@ -141,14 +123,24 @@
     return checklistCache.get(collectionUrl);
   }
 
+  function ratingColor(value) {
+    const number = Number(String(value).replace(",", "."));
+    const t = Number.isFinite(number) ? Math.min(Math.max(number, 0) / 4, 1) : 0;
+    const hue = 120 * (1 - t);
+    const saturation = 72 + 28 * t;
+    const lightness = 42 - 14 * t;
+    return `hsl(${hue} ${saturation}% ${lightness}%)`;
+  }
+
   function makeBadge(rating) {
     const badge = document.createElement("span");
     badge.className = BADGE_CLASS;
     badge.dataset.lsrInjected = "true";
     badge.textContent = ` (${displayRating(rating.value)})`;
+    badge.style.color = ratingColor(rating.value);
     const parts = [`Рейт. = Ищут / Меняют: ${rating.value}`];
     if (rating.sought !== "" || rating.offered !== "") {
-      parts.push(`Ищут: ${rating.sought || "—"}; меняют: ${rating.offered || "—"}`);
+      parts.push(`Ищут: ${rating.sought || "—"}; Меняют: ${rating.offered || "—"}`);
     }
     badge.title = parts.join(". ");
     return badge;
@@ -193,41 +185,25 @@
   }
 
   async function enhanceExchange() {
-    if (running) return;
     const cells = locateExchangeCells();
     if (!cells.length) return;
-    running = true;
-    addNote("Загружаю рейтинги из чек-листов…");
 
-    try {
-      const cellData = cells.map(collectCellSegments);
-      const urls = [...new Set(cellData.flatMap(({ segments, cardLinks }) => [
-        ...segments.map((segment) => segment.collection),
-        ...cardLinks.map((link) => link.collection)
-      ]))];
-      const maps = new Map(await Promise.all(urls.map(async (url) => [url, await getChecklist(url)])));
-      let total = 0;
+    const cellData = cells.map(collectCellSegments);
+    const urls = [...new Set(cellData.flatMap(({ segments, cardLinks }) => [
+      ...segments.map((segment) => segment.collection),
+      ...cardLinks.map((link) => link.collection)
+    ]))];
+    const maps = new Map(await Promise.all(urls.map(async (url) => [url, await getChecklist(url)])));
 
-      for (const { segments, cardLinks } of cellData) {
-        for (const { node, collection } of segments) {
-          total += decorateTextNode(node, maps.get(collection) || new Map());
-        }
-        for (const { element, collection } of cardLinks) {
-          total += decorateCardLink(element, maps.get(collection) || new Map());
-        }
+    for (const { segments, cardLinks } of cellData) {
+      for (const { node, collection } of segments) {
+        decorateTextNode(node, maps.get(collection) || new Map());
       }
-
-      addNote(total
-        ? `Добавлены рейтинги для ${total} карточек · Рейт. = Ищут / Меняют`
-        : "Рейтинги не найдены: проверьте, что у коллекций есть чек-листы.", total ? "ready" : "empty");
-    } finally {
-      running = false;
+      for (const { element, collection } of cardLinks) {
+        decorateCardLink(element, maps.get(collection) || new Map());
+      }
     }
   }
 
   enhanceExchange();
-  const observer = new MutationObserver(() => {
-    if (!running && !document.getElementById(ROOT_ID)) enhanceExchange();
-  });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
 })();
