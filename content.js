@@ -121,14 +121,14 @@
       if (cells.length <= Math.max(numberIndex, ratingIndex)) continue;
       const id = normalizeId(cells[numberIndex].textContent);
       const rating = cells[ratingIndex].textContent.trim();
-      if (!/^[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?$/.test(id)) continue;
-      const hasRating = /^\d+(?:[.,]\d+)?$/.test(rating);
+      if (!/^[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?$/.test(id) || !/^\d+(?:[.,]\d+)?$/.test(rating)) continue;
+      const hasRating = true;
       const ratingCell = cells[ratingIndex];
       const colorSource = ratingCell.querySelector("[style], [color]") || ratingCell;
       const colorClasses = [...new Set([...ratingCell.classList, ...colorSource.classList])]
         .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));
       const entry = {
-        value: hasRating ? rating : "",
+        value: rating,
         color: colorSource.style?.color || colorSource.getAttribute("color") || "",
         colorClasses,
         sought: soughtIndex >= 0 ? cells[soughtIndex]?.textContent.trim() : "",
