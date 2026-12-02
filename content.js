@@ -67,9 +67,15 @@
         if (isCollectionUrl(node.href)) {
           currentCollection = new URL(node.href, location.origin).href;
           currentCollectionName = (node.textContent || "").trim() || currentCollection;
+          currentCardType = "";
           return;
         }
         const cardId = getCardIdFromUrl(node.href);
+        // Some exchange-table layouts put the type label inside the card link
+        // itself (for example, "Foil: ABC"), so it never appears as a text
+        // node visited before the link. Capture it before recording the card.
+        const linkType = (node.textContent || "").match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*/u);
+        if (linkType) currentCardType = linkType[1].trim();
         if (currentCollection && cardId) cardLinks.push({
           element: node, id: cardId, collection: currentCollection, collectionName: currentCollectionName, side,
           cardType: currentCardType
@@ -322,8 +328,20 @@
     table.id = PROPOSAL_TABLE_ID;
     table.className = "lspe-proposal-table";
     const caption = document.createElement("caption");
+    caption.className = "lspe-proposal-title";
     caption.textContent = "Предложить обмен";
+    const pageTitle = [...document.querySelectorAll("h1, h2")].find((heading) =>
+      /возможный обмен с коллекционером/i.test(heading.textContent || "")
+    );
+    if (pageTitle) {
+      const pageTitleStyle = getComputedStyle(pageTitle);
+      caption.style.font = pageTitleStyle.font;
+      caption.style.color = pageTitleStyle.color;
+      caption.style.textAlign = pageTitleStyle.textAlign;
+    }
     table.append(caption);
+    const exchangeWidth = exchangeTable.getBoundingClientRect().width;
+    if (exchangeWidth > 0) table.style.width = Math.ceil(exchangeWidth) + "px";
     const thead = document.createElement("thead");
     const headerRow = document.createElement("tr");
     for (const side of ["fromMe", "fromYou"]) {
