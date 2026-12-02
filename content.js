@@ -326,13 +326,31 @@
       targetCell.textContent = "Пока ничего не выбрано";
       return;
     }
-    for (const group of collectionGroups([...items.values()])) {
+    const groups = new Map();
+    for (const entry of items.values()) {
+      if (!groups.has(entry.collection)) groups.set(entry.collection, { name: entry.collectionName, items: [] });
+      groups.get(entry.collection).items.push(entry);
+    }
+    for (const group of groups.values()) {
+      group.items.sort((a, b) => a.id.localeCompare(b.id, "ru", { numeric: true, sensitivity: "base" }));
       const groupElement = document.createElement("div");
       groupElement.className = "lspe-collection-group";
       const heading = document.createElement("strong");
       heading.className = "lspe-collection-name";
-      heading.textContent = group.name + (group.cardType ? " · " + group.cardType : "") + " (" + group.items.length + ")";
-      groupElement.append(heading);
+      heading.append(document.createTextNode(group.name + " (" + group.items.length + ")"));
+      const removeAll = document.createElement("button");
+      removeAll.type = "button";
+      removeAll.className = "lspe-remove-all";
+      removeAll.textContent = "Убрать все";
+      removeAll.title = "Убрать все карточки этой коллекции из предложения";
+      removeAll.addEventListener("click", () => {
+        for (const entry of group.items) {
+          items.delete(selectionKey(entry.collection, entry.id, entry.cardType));
+        }
+        renderProposalTable();
+        refreshSelectedStates();
+      });
+      heading.append(removeAll);
       const list = document.createElement("div");
       list.className = "lspe-proposal-items";
       for (const entry of group.items) {
@@ -421,9 +439,26 @@
     const items = [...selected[side].values()];
     if (!items.length) return title + " (0 шт.):\nничего не выбрано";
     const lines = [title + " (" + items.length + " шт.):"];
-    for (const group of collectionGroups(items)) {
-      const stickers = group.items.map((entry) => entry.id);
-      lines.push(group.name + (group.cardType ? " (" + group.cardType + ")" : "") + ": " + stickers.join(", "));
+    const collections = new Map();
+    for (const entry of items) {
+      if (!collections.has(entry.collection)) {
+        collections.set(entry.collection, { name: entry.collectionName, ordinary: [], types: new Map() });
+      }
+      const collection = collections.get(entry.collection);
+      if (entry.cardType) {
+        if (!collection.types.has(entry.cardType)) collection.types.set(entry.cardType, []);
+        collection.types.get(entry.cardType).push(entry.id);
+      } else {
+        collection.ordinary.push(entry.id);
+      }
+    }
+    const sortIds = (ids) => ids.sort((a, b) => a.localeCompare(b, "ru", { numeric: true, sensitivity: "base" }));
+    for (const collection of collections.values()) {
+      lines.push(collection.name + ":");
+      if (collection.ordinary.length) lines.push(sortIds(collection.ordinary).join(", "));
+      for (const [cardType, ids] of collection.types) {
+        lines.push(cardType + ": " + sortIds(ids).join(", "));
+      }
     }
     return lines.join("\n");
   }
