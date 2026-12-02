@@ -30,12 +30,13 @@
   font: inherit;
   margin: 10px auto 4px;
   table-layout: fixed;
-  width: min(94%, 980px);
+  width: 100%;
+  max-width: 100%;
 }
 #lspe-proposal-table caption {
-  font-weight: bold;
-  padding: 5px;
-  text-align: left;
+  font: inherit;
+  padding: 0 0 8px;
+  text-align: center;
 }
 #lspe-proposal-table th, #lspe-proposal-table td {
   border: 1px solid #ccc;
