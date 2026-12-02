@@ -204,6 +204,32 @@
     renderProposalTable();
     refreshSelectedStates();
   }
+  function ensureCollectionAddAll(anchor, entry) {
+    if (!anchor || !entry) return;
+    let entries = anchor.__lspeAddAllEntries;
+    if (!entries) {
+      entries = anchor.__lspeAddAllEntries = new Map();
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "lspe-add-all";
+      button.textContent = "Добавить все";
+      button.title = "Добавить все карточки этой коллекции в предложение";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        for (const item of entries.values()) selected[item.side].set(selectionKey(item.collection, item.id, item.cardType), item);
+        renderProposalTable();
+        refreshSelectedStates();
+      });
+      anchor.insertAdjacentElement("afterend", button);
+    }
+    entries.set(selectionKey(entry.collection, entry.id, entry.cardType), entry);
+  }
+  function collectionAnchorFor(element, collection) {
+    const source = element?.nodeType === Node.ELEMENT_NODE ? element : element?.parentElement;
+    const cell = source?.closest("td");
+    return cell && [...cell.querySelectorAll("a")].find((link) => isCollectionUrl(link.href) && new URL(link.href, location.origin).href === collection);
+  }
   function makeTopSticker(entry, rating, label) {
     const button = document.createElement("button");
     button.type = "button";
@@ -241,7 +267,9 @@
       if (!rating) continue;
       fragment.append(document.createTextNode(original.slice(last, match.index)));
       const id = match[0];
-      fragment.append(makeTopSticker({ id, collection, collectionName, side, rating, cardType }, rating, id));
+      const entry = { id, collection, collectionName, side, rating, cardType };
+      fragment.append(makeTopSticker(entry, rating, id));
+      ensureCollectionAddAll(collectionAnchorFor(node, collection), entry);
       last = end;
       added += 1;
     }
@@ -257,6 +285,7 @@
     if (!rating) return 0;
     element.dataset.lspeBound = "true";
     const entry = { id, collection, collectionName, side, rating, cardType };
+    ensureCollectionAddAll(collectionAnchorFor(element, collection), entry);
     element.dataset.lspeKey = selectionKey(collection, id, cardType);
     element.dataset.lspeType = cardType || "";
     element.dataset.lspeSide = side;
@@ -351,7 +380,10 @@
     }
     table.append(caption);
     const exchangeWidth = exchangeTable.getBoundingClientRect().width;
-    if (exchangeWidth > 0) table.style.width = Math.ceil(exchangeWidth) + "px";
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    if (exchangeWidth > 0 && viewportWidth > 0) {
+      table.style.width = ((exchangeWidth / viewportWidth) * 100).toFixed(2) + "vw";
+    }
     const thead = document.createElement("thead");
     const headerRow = document.createElement("tr");
     for (const side of ["fromMe", "fromYou"]) {
