@@ -1,97 +1,113 @@
 (() => {
   "use strict";
-
-  const BADGE_CLASS = "lsr-rating";
+  const PRODUCT_NAME = "LS-PRO-exchanger";
+  const PROJECT_LINK_PLACEHOLDER = "[ссылка на проект будет добавлена после публикации]";
+  const BADGE_CLASS = "lspe-rating";
+  const SELECTABLE_CLASS = "lspe-sticker";
+  const PROPOSAL_TABLE_ID = "lspe-proposal-table";
   const checklistCache = new Map();
+  const selected = { fromMe: new Map(), fromYou: new Map() };
 
-  const normalizeId = (value) => String(value || "")
-    .replace(/\u00a0/g, " ")
-    .trim()
-    .toUpperCase();
-
+  const normalizeId = (value) => String(value || "").replace(/\u00a0/g, " ").trim().toUpperCase();
   const isCollectionUrl = (value) => {
     try {
       const url = new URL(value, location.origin);
       return url.origin === location.origin && /^\/cards\/[^/]+\/?$/.test(url.pathname);
-    } catch {
-      return false;
-    }
+    } catch { return false; }
   };
-
   const displayRating = (value) => {
     const number = Number(String(value).replace(",", "."));
     return Number.isFinite(number)
       ? new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(number)
       : String(value).trim();
   };
-
-  function locateExchangeCells() {
-    const exchangeTable = [...document.querySelectorAll("table")].find((table) => {
+  function ratingColor(value) {
+    const number = Number(String(value).replace(",", "."));
+    const t = Number.isFinite(number) ? Math.min(Math.max(number, 0) / 4, 1) : 0;
+    return "hsl(" + 120 * (1 - t) + " " + (72 + 28 * t) + "% " + (42 - 14 * t) + "%)";
+  }
+  function locateExchangeTable() {
+    return [...document.querySelectorAll("table")].find((table) => {
       const text = table.innerText || "";
       return /нужно от вас\s*\(/i.test(text) && /вам нужно\s*\(/i.test(text);
-    });
-    if (!exchangeTable) return [];
-    return [...exchangeTable.querySelectorAll("td.swap_numbers")];
+    }) || null;
   }
-
-  function collectCellSegments(cell) {
+  function locateExchangeCells(table) {
+    const header = [...table.querySelectorAll("tr")].find((row) => {
+      const text = row.innerText || "";
+      return /нужно от вас/i.test(text) && /вам нужно/i.test(text);
+    });
+    const headings = header ? [...header.cells].map((cell) => (cell.innerText || "").trim()) : [];
+    const fromMeIndex = headings.findIndex((text) => /нужно от вас/i.test(text));
+    const fromYouIndex = headings.findIndex((text) => /вам нужно/i.test(text));
+    return [...table.querySelectorAll("td.swap_numbers")].map((cell) => {
+      const columnIndex = cell.cellIndex;
+      let side = "fromMe";
+      if (columnIndex === fromYouIndex) side = "fromYou";
+      else if (columnIndex === fromMeIndex) side = "fromMe";
+      else if (columnIndex !== 0) side = "fromYou";
+      return { cell, side };
+    });
+  }
+  function getCardIdFromUrl(value) {
+    try {
+      const url = new URL(value, location.origin);
+      const match = url.pathname.match(/^\/cards\/[^/]+\/([A-Za-z0-9][A-Za-z0-9._-]*)\/?$/);
+      return match ? decodeURIComponent(match[1]) : "";
+    } catch { return ""; }
+  }
+  function collectCellSegments(cell, side) {
     const segments = [];
     const cardLinks = [];
     let currentCollection = "";
-
+    let currentCollectionName = "";
     function visit(node) {
       if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "A") {
         if (isCollectionUrl(node.href)) {
           currentCollection = new URL(node.href, location.origin).href;
+          currentCollectionName = (node.textContent || "").trim() || currentCollection;
           return;
         }
-
-        if (currentCollection && /^\/cards\/[^/]+\/[A-Za-z0-9][A-Za-z0-9._-]*\/?$/.test(new URL(node.href, location.origin).pathname)) {
-          cardLinks.push({ element: node, collection: currentCollection });
-        }
+        const cardId = getCardIdFromUrl(node.href);
+        if (currentCollection && cardId) cardLinks.push({
+          element: node, id: cardId, collection: currentCollection, collectionName: currentCollectionName, side
+        });
         return;
       }
-
       if (node.nodeType === Node.TEXT_NODE) {
-        if (currentCollection && node.data.trim()) segments.push({ node, collection: currentCollection });
+        if (currentCollection && node.data.trim()) segments.push({
+          node, collection: currentCollection, collectionName: currentCollectionName, side
+        });
         return;
       }
-
       for (const child of node.childNodes) visit(child);
     }
-
     visit(cell);
     return { segments, cardLinks };
   }
-
   function parseChecklist(html) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const table = doc.querySelector("#checklist");
     if (!table) return new Map();
-
     const rows = [...table.querySelectorAll("tr")];
     let header = null;
     let numberIndex = -1;
     let ratingIndex = -1;
     let soughtIndex = -1;
     let offeredIndex = -1;
-
     for (const row of rows.slice(0, 8)) {
       const cells = [...row.querySelectorAll("th,td")];
       const labels = cells.map((cell) => cell.textContent.replace(/\s+/g, " ").trim().toLowerCase());
       const rating = labels.findIndex((label) => /^(рейт\.?|рейтинг)$/.test(label));
       const number = labels.findIndex((label) => label === "№" || label === "номер");
       if (rating >= 0 && number >= 0) {
-        header = row;
-        numberIndex = number;
-        ratingIndex = rating;
+        header = row; numberIndex = number; ratingIndex = rating;
         soughtIndex = labels.findIndex((label) => label === "ищут");
         offeredIndex = labels.findIndex((label) => label === "меняют");
         break;
       }
     }
     if (!header) return new Map();
-
     const ratings = new Map();
     for (const row of rows) {
       if (row === header) continue;
@@ -103,7 +119,8 @@
       const ratingCell = cells[ratingIndex];
       const colorSource = ratingCell.querySelector("[style], [color]") || ratingCell;
       const colorClasses = [...new Set([...ratingCell.classList, ...colorSource.classList])]
-        .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));      ratings.set(id, {
+        .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));
+      ratings.set(id, {
         value: rating,
         color: colorSource.style?.color || colorSource.getAttribute("color") || "",
         colorClasses,
@@ -113,95 +130,274 @@
     }
     return ratings;
   }
-
   function getChecklist(collectionUrl, signal) {
     if (!checklistCache.has(collectionUrl)) {
       const request = fetch(collectionUrl, { credentials: "same-origin", signal })
         .then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          if (!response.ok) throw new Error("HTTP " + response.status);
           return response.text();
         })
-        .then(parseChecklist)
-        .catch(() => new Map());
+        .then(parseChecklist).catch(() => new Map());
       checklistCache.set(collectionUrl, request);
     }
     return checklistCache.get(collectionUrl);
   }
-
-  function ratingColor(value) {
-    const number = Number(String(value).replace(",", "."));
-    const t = Number.isFinite(number) ? Math.min(Math.max(number, 0) / 4, 1) : 0;
-    const hue = 120 * (1 - t);
-    const saturation = 72 + 28 * t;
-    const lightness = 42 - 14 * t;
-    return `hsl(${hue} ${saturation}% ${lightness}%)`;
-  }
-
-  function makeBadge(rating) {
+  function makeRatingBadge(rating) {
+    if (!rating) return null;
     const badge = document.createElement("span");
     badge.className = BADGE_CLASS;
-    badge.dataset.lsrInjected = "true";
-    badge.textContent = ` (${displayRating(rating.value)})`;
-
-    if (rating.color) {
-      badge.style.color = rating.color;
-    } else if (rating.colorClasses?.length) {
-      badge.classList.add(...rating.colorClasses);
-    } else {
-      badge.style.color = ratingColor(rating.value);
-    }
-
-    const parts = [`Рейт. = Ищут / Меняют: ${rating.value}`];
+    badge.dataset.lspeInjected = "true";
+    badge.textContent = " (" + displayRating(rating.value) + ")";
+    if (rating.color) badge.style.color = rating.color;
+    else if (rating.colorClasses?.length) badge.classList.add(...rating.colorClasses);
+    else badge.style.color = ratingColor(rating.value);
+    const parts = ["Рейт. = Ищут / Меняют: " + rating.value];
     if (rating.sought !== "" || rating.offered !== "") {
-      parts.push(`Ищут: ${rating.sought || "—"}; Меняют: ${rating.offered || "—"}`);
+      parts.push("Ищут: " + (rating.sought || "—") + "; Меняют: " + (rating.offered || "—"));
     }
     badge.title = parts.join(". ");
     return badge;
   }
-
-  function decorateTextNode(node, ratings) {
-    if (!node.isConnected || node.parentElement?.closest(`.${BADGE_CLASS}`)) return 0;
+  function selectionKey(collection, id) { return collection + "\u001f" + normalizeId(id); }
+  function selectedHas(side, collection, id) { return selected[side].has(selectionKey(collection, id)); }
+  function refreshSelectedStates() {
+    document.querySelectorAll("[data-lspe-key]").forEach((element) => {
+      const side = element.dataset.lspeSide;
+      const isSelected = selectedHas(side, element.dataset.lspeCollection, element.dataset.lspeId);
+      element.setAttribute("aria-pressed", String(isSelected));
+      element.classList.toggle("lspe-selected", isSelected);
+    });
+  }
+  function toggleSelection(entry) {
+    const key = selectionKey(entry.collection, entry.id);
+    const sideItems = selected[entry.side];
+    if (sideItems.has(key)) sideItems.delete(key);
+    else sideItems.set(key, entry);
+    renderProposalTable();
+    refreshSelectedStates();
+  }
+  function makeTopSticker(entry, rating, label) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = SELECTABLE_CLASS;
+    button.dataset.lspeKey = selectionKey(entry.collection, entry.id);
+    button.dataset.lspeSide = entry.side;
+    button.dataset.lspeCollection = entry.collection;
+    button.dataset.lspeId = entry.id;
+    button.setAttribute("aria-pressed", String(selectedHas(entry.side, entry.collection, entry.id)));
+    button.title = entry.collectionName + ": " + entry.id + ". Нажмите, чтобы добавить или убрать из предложения.";
+    button.append(document.createTextNode(label));
+    const badge = makeRatingBadge(rating);
+    if (badge) button.append(badge);
+    if (selectedHas(entry.side, entry.collection, entry.id)) button.classList.add("lspe-selected");
+    button.addEventListener("click", () => toggleSelection(entry));
+    return button;
+  }
+  function decorateTextNode(segment, ratings) {
+    const { node, collection, collectionName, side } = segment;
+    if (!node.isConnected || node.parentElement?.closest("." + BADGE_CLASS + ", ." + SELECTABLE_CLASS)) return 0;
     const original = node.data;
-    const expression = /[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/g;
+    const expression = /[A-Za-z0-9][A-Za-z0-9._-]{0,62}/g;
     let match;
     let last = 0;
     let added = 0;
     const fragment = document.createDocumentFragment();
-
     while ((match = expression.exec(original))) {
-      const rating = ratings.get(normalizeId(match[0]));
-      if (!rating) continue;
-      fragment.append(document.createTextNode(original.slice(last, match.index + match[0].length)));
-      fragment.append(makeBadge(rating));
-      last = match.index + match[0].length;
+      const end = match.index + match[0].length;
+      const spaces = original.slice(end).match(/^\s*/)?.[0].length || 0;
+      const terminator = original[end + spaces];
+      if (terminator !== undefined && !/[,;.]|\s/.test(terminator)) continue;
+      if (original[end] === ":") continue;
+      fragment.append(document.createTextNode(original.slice(last, match.index)));
+      const id = match[0];
+      const rating = ratings.get(normalizeId(id));
+      fragment.append(makeTopSticker({ id, collection, collectionName, side, rating }, rating, id));
+      last = end;
       added += 1;
     }
-
     if (!added) return 0;
     fragment.append(document.createTextNode(original.slice(last)));
     node.replaceWith(fragment);
     return added;
   }
-
-  function decorateCardLink(element, ratings) {
-    if (element.querySelector(`.${BADGE_CLASS}`)) return 0;
-    let id = "";
-    try {
-      id = decodeURIComponent(new URL(element.href, location.origin).pathname.split("/").filter(Boolean).at(-1));
-    } catch {
-      return 0;
-    }
+  function decorateCardLink(link, ratings) {
+    const { element, id, collection, collectionName, side } = link;
+    if (element.dataset.lspeBound === "true") return 0;
+    element.dataset.lspeBound = "true";
     const rating = ratings.get(normalizeId(id));
-    if (!rating) return 0;
-    element.insertAdjacentElement("afterend", makeBadge(rating));
+    const entry = { id, collection, collectionName, side, rating };
+    element.dataset.lspeKey = selectionKey(collection, id);
+    element.dataset.lspeSide = side;
+    element.dataset.lspeCollection = collection;
+    element.dataset.lspeId = id;
+    element.setAttribute("aria-pressed", String(selectedHas(side, collection, id)));
+    element.setAttribute("aria-label", (element.textContent.trim() || id) + ", " + collectionName + ". Нажмите, чтобы добавить или убрать из предложения.");
+    element.classList.add("lspe-selectable-link");
+    element.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleSelection(entry);
+    });
+    if (rating && element.dataset.lspeRatingAdded !== "true") {
+      const badge = makeRatingBadge(rating);
+      if (badge) {
+        element.dataset.lspeRatingAdded = "true";
+        element.insertAdjacentElement("afterend", badge);
+      }
+    }
     return 1;
   }
+  function collectionGroups(entries) {
+    const groups = new Map();
+    for (const entry of entries) {
+      if (!groups.has(entry.collection)) groups.set(entry.collection, { name: entry.collectionName, items: [] });
+      groups.get(entry.collection).items.push(entry);
+    }
+    return [...groups.values()].map((group) => ({
+      ...group,
+      items: group.items.sort((a, b) => a.id.localeCompare(b.id, "ru", { numeric: true, sensitivity: "base" }))
+    }));
+  }
+  function renderSide(targetCell, items) {
+    targetCell.replaceChildren();
+    if (!items.size) {
+      targetCell.textContent = "Пока ничего не выбрано";
+      return;
+    }
+    for (const group of collectionGroups([...items.values()])) {
+      const groupElement = document.createElement("div");
+      groupElement.className = "lspe-collection-group";
+      const heading = document.createElement("strong");
+      heading.className = "lspe-collection-name";
+      heading.textContent = group.name + " (" + group.items.length + ")";
+      groupElement.append(heading);
+      const list = document.createElement("div");
+      list.className = "lspe-proposal-items";
+      for (const entry of group.items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "lspe-proposal-item";
+        button.textContent = entry.id;
+        button.title = "Нажмите, чтобы убрать карточку из предложения";
+        const badge = makeRatingBadge(entry.rating);
+        if (badge) button.append(badge);
+        button.addEventListener("click", () => toggleSelection(entry));
+        list.append(button);
+      }
+      groupElement.append(list);
+      targetCell.append(groupElement);
+    }
+  }
+  function renderProposalTable() {
+    const table = document.getElementById(PROPOSAL_TABLE_ID);
+    if (!table) return;
+    const [fromMeCell, fromYouCell] = table.querySelectorAll("tbody td");
+    table.querySelector('[data-lspe-count="fromMe"]').textContent = "От меня (" + selected.fromMe.size + ")";
+    table.querySelector('[data-lspe-count="fromYou"]').textContent = "От Вас (" + selected.fromYou.size + ")";
+    renderSide(fromMeCell, selected.fromMe);
+    renderSide(fromYouCell, selected.fromYou);
+  }
+  function findCloseLink() {
+    return [...document.querySelectorAll("a")].find((link) => /закрыть окно/i.test(link.textContent || "")) || null;
+  }
+  function createProposalUI(exchangeTable) {
+    const table = document.createElement("table");
+    table.id = PROPOSAL_TABLE_ID;
+    table.className = "lspe-proposal-table";
+    const caption = document.createElement("caption");
+    caption.textContent = "Предложить обмен";
+    table.append(caption);
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    for (const side of ["fromMe", "fromYou"]) {
+      const th = document.createElement("th");
+      th.dataset.lspeCount = side;
+      th.textContent = side === "fromMe" ? "От меня (0)" : "От Вас (0)";
+      headerRow.append(th);
+    }
+    thead.append(headerRow);
+    table.append(thead);
+    const row = document.createElement("tr");
+    row.append(document.createElement("td"), document.createElement("td"));
+    const tbody = document.createElement("tbody");
+    tbody.append(row);
+    table.append(tbody);
 
+    const closeLink = findCloseLink();
+    if (closeLink) closeLink.insertAdjacentElement("beforebegin", table);
+    else exchangeTable.insertAdjacentElement("afterend", table);
+
+    const prepareButton = document.createElement("button");
+    prepareButton.type = "button";
+    prepareButton.className = "lspe-prepare-message";
+    prepareButton.textContent = "Подготовить сообщение";
+    prepareButton.addEventListener("click", prepareMessage);
+    if (closeLink) closeLink.insertAdjacentElement("afterend", prepareButton);
+    else table.insertAdjacentElement("afterend", prepareButton);
+    const status = document.createElement("span");
+    status.id = "lspe-message-status";
+    status.setAttribute("role", "status");
+    prepareButton.insertAdjacentElement("afterend", status);
+    renderProposalTable();
+  }
+  function formatSideMessage(side, title, emptyLabel) {
+    const items = [...selected[side].values()];
+    if (!items.length) return title + " (0 шт.):\n— " + emptyLabel;
+    const lines = [title + " (" + items.length + " шт.):"];
+    for (const group of collectionGroups(items)) {
+      const stickers = group.items.map((entry) => {
+        const rating = entry.rating ? " (" + displayRating(entry.rating.value) + ")" : "";
+        return entry.id + rating;
+      });
+      lines.push("— " + group.name + ": " + stickers.join(", "));
+    }
+    return lines.join("\n");
+  }
+  function buildMessage() {
+    return [
+      "Добрый день! Предлагаю обмен:",
+      "",
+      formatSideMessage("fromMe", "От меня", "ничего не выбрано"),
+      "",
+      formatSideMessage("fromYou", "От Вас", "ничего не выбрано"),
+      "",
+      "Предложение составлено при помощи " + PRODUCT_NAME + " (" + PROJECT_LINK_PLACEHOLDER + ")."
+    ].join("\n");
+  }
+  function findMessageField() {
+    const documents = [];
+    try { if (window.opener && !window.opener.closed) documents.push(window.opener.document); } catch {}
+    try { if (window.parent && window.parent !== window) documents.push(window.parent.document); } catch {}
+    documents.push(document);
+    for (const doc of documents) {
+      const fields = [...doc.querySelectorAll("textarea:not([disabled]):not([readonly])")]
+        .filter((field) => field.getClientRects().length > 0);
+      if (!fields.length) continue;
+      const named = fields.find((field) => /message|comment|text|msg|сообщ/i.test(field.name + " " + field.id + " " + field.placeholder));
+      return named || fields.at(-1);
+    }
+    return null;
+  }
+  function prepareMessage() {
+    const field = findMessageField();
+    const status = document.getElementById("lspe-message-status");
+    if (!field) {
+      if (status) status.textContent = "Не нашёл поле сообщения в окне диалога. Откройте диалог рядом и повторите.";
+      return;
+    }
+    const message = buildMessage();
+    field.value = field.value.trim()
+      ? field.value.trimEnd() + "\n\n" + message
+      : message;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    field.focus();
+    if (status) status.textContent = "Шаблон добавлен в поле сообщения. Проверьте и отправьте его вручную.";
+  }
   async function enhanceExchange() {
     if (document.visibilityState !== "visible") return;
-    const cells = locateExchangeCells();
-    if (!cells.length) return;
-
+    const exchangeTable = locateExchangeTable();
+    if (!exchangeTable) return;
     const controller = new AbortController();
     const stopWhenHidden = () => {
       if (document.visibilityState !== "visible") controller.abort();
@@ -209,34 +405,28 @@
     const stopOnNavigation = () => controller.abort();
     document.addEventListener("visibilitychange", stopWhenHidden);
     window.addEventListener("pagehide", stopOnNavigation, { once: true });
-
     try {
-      const cellData = cells.map(collectCellSegments);
+      const cells = locateExchangeCells(exchangeTable);
+      const cellData = cells.map(({ cell, side }) => collectCellSegments(cell, side));
       const urls = [...new Set(cellData.flatMap(({ segments, cardLinks }) => [
         ...segments.map((segment) => segment.collection),
         ...cardLinks.map((link) => link.collection)
       ]))];
       const maps = new Map();
-
       for (const url of urls) {
         if (controller.signal.aborted) return;
         maps.set(url, await getChecklist(url, controller.signal));
       }
       if (controller.signal.aborted || document.visibilityState !== "visible") return;
-
       for (const { segments, cardLinks } of cellData) {
-        for (const { node, collection } of segments) {
-          decorateTextNode(node, maps.get(collection) || new Map());
-        }
-        for (const { element, collection } of cardLinks) {
-          decorateCardLink(element, maps.get(collection) || new Map());
-        }
+        for (const segment of segments) decorateTextNode(segment, maps.get(segment.collection) || new Map());
+        for (const cardLink of cardLinks) decorateCardLink(cardLink, maps.get(cardLink.collection) || new Map());
       }
+      createProposalUI(exchangeTable);
     } finally {
       document.removeEventListener("visibilitychange", stopWhenHidden);
       window.removeEventListener("pagehide", stopOnNavigation);
     }
   }
-
   enhanceExchange();
 })();
