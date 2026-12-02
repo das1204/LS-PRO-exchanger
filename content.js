@@ -70,13 +70,20 @@
           currentCardType = "";
           return;
         }
-        const cardId = getCardIdFromUrl(node.href);
-        // Type names such as "Gold foil" can be links, with the colon in
-        // the anchor, in a sibling text node, or separated by markup.
-        if (!cardId && currentCollection) {
-          const label = (node.textContent || "").match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:?\s*$/u);
-          if (label) currentCardType = label[1].trim();
+        const linkText = (node.textContent || "").trim();
+        const typeLabel = linkText.match(/^([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:?$/u);
+        let nextSibling = node.nextSibling;
+        while (nextSibling?.nodeType === Node.TEXT_NODE && !nextSibling.data.trim()) {
+          nextSibling = nextSibling.nextSibling;
         }
+        const nextText = nextSibling?.textContent || "";
+        // Type links may have card-shaped URLs, so recognize the visible label
+        // and its colon before trying to parse the link as a card ID.
+        if (currentCollection && typeLabel && (/:\s*$/.test(linkText) || /^\s*:/.test(nextText))) {
+          currentCardType = typeLabel[1].trim();
+          return;
+        }
+        const cardId = getCardIdFromUrl(node.href);
         // Some exchange-table layouts put the type label inside the card link
         // itself (for example, "Foil: ABC"), so it never appears as a text
         // node visited before the link. Capture it before recording the card.
