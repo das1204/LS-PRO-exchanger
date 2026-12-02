@@ -371,20 +371,36 @@
         refreshSelectedStates();
       });
       heading.append(removeAll);
-      const list = document.createElement("div");
-      list.className = "lspe-proposal-items";
+      groupElement.append(heading);
+      const byType = new Map();
       for (const entry of group.items) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "lspe-proposal-item";
-        button.textContent = (entry.cardType ? entry.cardType + ": " : "") + entry.id;
-        button.title = "Нажмите, чтобы убрать карточку из предложения";
-        const badge = makeRatingBadge(entry.rating);
-        if (badge) button.append(badge);
-        button.addEventListener("click", () => toggleSelection(entry));
-        list.append(button);
+        const type = normalizeChecklistType(entry.cardType);
+        if (!byType.has(type)) byType.set(type, []);
+        byType.get(type).push(entry);
       }
-      groupElement.append(list);
+      for (const [type, typedItems] of byType) {
+        typedItems.sort((a, b) => a.id.localeCompare(b.id, "ru", { numeric: true, sensitivity: "base" }));
+        const list = document.createElement("div");
+        list.className = "lspe-proposal-items";
+        if (type) {
+          const typeHeading = document.createElement("div");
+          typeHeading.className = "lspe-card-type";
+          typeHeading.textContent = type + ":";
+          list.append(typeHeading);
+        }
+        for (const entry of typedItems) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "lspe-proposal-item";
+          button.textContent = entry.id;
+          button.title = "Нажмите, чтобы убрать карточку из предложения";
+          const badge = makeRatingBadge(entry.rating);
+          if (badge) button.append(badge);
+          button.addEventListener("click", () => toggleSelection(entry));
+          list.append(button);
+        }
+        groupElement.append(list);
+      }
       targetCell.append(groupElement);
     }
   }
