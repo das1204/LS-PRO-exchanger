@@ -31,6 +31,21 @@
   white-space: nowrap;
 }
 .lspe-add-all:hover { background: #e8f1ff; }
+.lspe-remove-all {
+  appearance: none;
+  background: #fff7f7;
+  border: 1px solid #d9aaaa;
+  border-radius: 3px;
+  color: #8d2929;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85em;
+  margin-left: 6px;
+  padding: 1px 5px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.lspe-remove-all:hover { background: #ffe8e8; }
 .lspe-sticker:hover, .lspe-proposal-item:hover, .lspe-selectable-link:hover {
   background: #fff3a8;
   outline: 1px solid #d5bd57;
