@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LastSticker: рейтинг в обмене",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Показывает рейтинг спроса и предложения рядом с номерами карточек в окне обмена LastSticker.",
   "content_scripts": [
     {
