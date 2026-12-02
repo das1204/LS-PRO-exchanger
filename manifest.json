@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "LastSticker: рейтинг в обмене",
+  "version": "0.1.0",
+  "description": "Показывает рейтинг спроса и предложения рядом с номерами карточек в окне обмена LastSticker.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.laststicker.ru/users/*/exchange/*",
+        "https://laststicker.ru/users/*/exchange/*"
+      ],
+      "js": ["content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
