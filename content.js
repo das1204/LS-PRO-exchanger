@@ -46,7 +46,7 @@
           return;
         }
 
-        if (currentCollection && /^\/cards\/[^/]+\/[A-Za-z0-9]+\/?$/.test(new URL(node.href, location.origin).pathname)) {
+        if (currentCollection && /^\/cards\/[^/]+\/[A-Za-z0-9][A-Za-z0-9._-]*\/?$/.test(new URL(node.href, location.origin).pathname)) {
           cardLinks.push({ element: node, collection: currentCollection });
         }
         return;
@@ -99,9 +99,14 @@
       if (cells.length <= Math.max(numberIndex, ratingIndex)) continue;
       const id = normalizeId(cells[numberIndex].textContent);
       const rating = cells[ratingIndex].textContent.trim();
-      if (!id || !/^(?:[A-Z]?\d+[A-Z]?|[A-Z]{1,5})$/.test(id) || !/^\d+(?:[.,]\d+)?$/.test(rating)) continue;
-      ratings.set(id, {
+      if (!/^[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?$/.test(id) || !/^\d+(?:[.,]\d+)?$/.test(rating)) continue;
+      const ratingCell = cells[ratingIndex];
+      const colorSource = ratingCell.querySelector("[style], [color]") || ratingCell;
+      const colorClasses = [...new Set([...ratingCell.classList, ...colorSource.classList])]
+        .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));      ratings.set(id, {
         value: rating,
+        color: colorSource.style?.color || colorSource.getAttribute("color") || "",
+        colorClasses,
         sought: soughtIndex >= 0 ? cells[soughtIndex]?.textContent.trim() : "",
         offered: offeredIndex >= 0 ? cells[offeredIndex]?.textContent.trim() : ""
       });
@@ -109,9 +114,9 @@
     return ratings;
   }
 
-  function getChecklist(collectionUrl) {
+  function getChecklist(collectionUrl, signal) {
     if (!checklistCache.has(collectionUrl)) {
-      const request = fetch(collectionUrl, { credentials: "same-origin" })
+      const request = fetch(collectionUrl, { credentials: "same-origin", signal })
         .then((response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return response.text();
@@ -137,7 +142,15 @@
     badge.className = BADGE_CLASS;
     badge.dataset.lsrInjected = "true";
     badge.textContent = ` (${displayRating(rating.value)})`;
-    badge.style.color = ratingColor(rating.value);
+
+    if (rating.color) {
+      badge.style.color = rating.color;
+    } else if (rating.colorClasses?.length) {
+      badge.classList.add(...rating.colorClasses);
+    } else {
+      badge.style.color = ratingColor(rating.value);
+    }
+
     const parts = [`Рейт. = Ищут / Меняют: ${rating.value}`];
     if (rating.sought !== "" || rating.offered !== "") {
       parts.push(`Ищут: ${rating.sought || "—"}; Меняют: ${rating.offered || "—"}`);
@@ -149,7 +162,7 @@
   function decorateTextNode(node, ratings) {
     if (!node.isConnected || node.parentElement?.closest(`.${BADGE_CLASS}`)) return 0;
     const original = node.data;
-    const expression = /(?:[A-Za-z]{1,5}\d+[A-Za-z]?|\d+[A-Za-z]?|[A-Za-z]{1,4})/g;
+    const expression = /[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/g;
     let match;
     let last = 0;
     let added = 0;
@@ -174,7 +187,7 @@
     if (element.querySelector(`.${BADGE_CLASS}`)) return 0;
     let id = "";
     try {
-      id = new URL(element.href, location.origin).pathname.split("/").filter(Boolean).at(-1);
+      id = decodeURIComponent(new URL(element.href, location.origin).pathname.split("/").filter(Boolean).at(-1));
     } catch {
       return 0;
     }
@@ -185,23 +198,43 @@
   }
 
   async function enhanceExchange() {
+    if (document.visibilityState !== "visible") return;
     const cells = locateExchangeCells();
     if (!cells.length) return;
 
-    const cellData = cells.map(collectCellSegments);
-    const urls = [...new Set(cellData.flatMap(({ segments, cardLinks }) => [
-      ...segments.map((segment) => segment.collection),
-      ...cardLinks.map((link) => link.collection)
-    ]))];
-    const maps = new Map(await Promise.all(urls.map(async (url) => [url, await getChecklist(url)])));
+    const controller = new AbortController();
+    const stopWhenHidden = () => {
+      if (document.visibilityState !== "visible") controller.abort();
+    };
+    const stopOnNavigation = () => controller.abort();
+    document.addEventListener("visibilitychange", stopWhenHidden);
+    window.addEventListener("pagehide", stopOnNavigation, { once: true });
 
-    for (const { segments, cardLinks } of cellData) {
-      for (const { node, collection } of segments) {
-        decorateTextNode(node, maps.get(collection) || new Map());
+    try {
+      const cellData = cells.map(collectCellSegments);
+      const urls = [...new Set(cellData.flatMap(({ segments, cardLinks }) => [
+        ...segments.map((segment) => segment.collection),
+        ...cardLinks.map((link) => link.collection)
+      ]))];
+      const maps = new Map();
+
+      for (const url of urls) {
+        if (controller.signal.aborted) return;
+        maps.set(url, await getChecklist(url, controller.signal));
       }
-      for (const { element, collection } of cardLinks) {
-        decorateCardLink(element, maps.get(collection) || new Map());
+      if (controller.signal.aborted || document.visibilityState !== "visible") return;
+
+      for (const { segments, cardLinks } of cellData) {
+        for (const { node, collection } of segments) {
+          decorateTextNode(node, maps.get(collection) || new Map());
+        }
+        for (const { element, collection } of cardLinks) {
+          decorateCardLink(element, maps.get(collection) || new Map());
+        }
       }
+    } finally {
+      document.removeEventListener("visibilitychange", stopWhenHidden);
+      window.removeEventListener("pagehide", stopOnNavigation);
     }
   }
 
