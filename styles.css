@@ -1,7 +1,56 @@
-.lsr-rating {
+.lspe-rating {
   display: inline;
   margin-left: 2px;
   color: inherit;
   font: inherit;
   white-space: nowrap;
 }
+.lspe-sticker, .lspe-proposal-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0 1px;
+  white-space: nowrap;
+}
+.lspe-sticker:hover, .lspe-proposal-item:hover, .lspe-selectable-link:hover {
+  background: #fff3a8;
+  outline: 1px solid #d5bd57;
+  text-decoration: none;
+}
+.lspe-selected {
+  background: #e5f1ff !important;
+  outline: 1px solid #6596c8 !important;
+  border-radius: 2px;
+}
+#lspe-proposal-table {
+  border-collapse: collapse;
+  font: inherit;
+  margin: 10px auto 4px;
+  table-layout: fixed;
+  width: min(94%, 980px);
+}
+#lspe-proposal-table caption {
+  font-weight: bold;
+  padding: 5px;
+  text-align: left;
+}
+#lspe-proposal-table th, #lspe-proposal-table td {
+  border: 1px solid #ccc;
+  padding: 5px 7px;
+  text-align: left;
+  vertical-align: top;
+  width: 50%;
+}
+#lspe-proposal-table th { background: #f3f3f3; }
+.lspe-collection-group + .lspe-collection-group {
+  border-top: 1px solid #ddd;
+  margin-top: 5px;
+  padding-top: 4px;
+}
+.lspe-collection-name { display: block; margin-bottom: 2px; }
+.lspe-proposal-items { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.lspe-prepare-message { cursor: pointer; font: inherit; margin-left: 12px; }
+#lspe-message-status { display: block; margin: 5px auto; max-width: 90%; }
