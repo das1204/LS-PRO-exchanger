@@ -71,6 +71,13 @@
           return;
         }
         const cardId = getCardIdFromUrl(node.href);
+        // A type label may itself be an anchor, followed by a separate ':'
+        // text node. Keep it as context for the IDs that follow that marker.
+        if (!cardId && currentCollection) {
+          const label = (node.textContent || "").match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*$/u);
+          const nextText = node.nextSibling?.textContent || "";
+          if (label && /^\s*:/.test(nextText)) currentCardType = label[1].trim();
+        }
         // Some exchange-table layouts put the type label inside the card link
         // itself (for example, "Foil: ABC"), so it never appears as a text
         // node visited before the link. Capture it before recording the card.
@@ -83,6 +90,9 @@
         return;
       }
       if (node.nodeType === Node.TEXT_NODE) {
+        // Type markers can be split across nodes/elements ("Foil" + ":").
+        const markerOnly = node.data.match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*$/u);
+        if (currentCollection && markerOnly) currentCardType = markerOnly[1].trim();
         if (currentCollection && node.data.trim()) {
           const typePrefix = node.data.match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*/u);
           if (typePrefix) currentCardType = typePrefix[1].trim();
@@ -380,10 +390,7 @@
     if (!items.length) return title + " (0 шт.):\nничего не выбрано";
     const lines = [title + " (" + items.length + " шт.):"];
     for (const group of collectionGroups(items)) {
-      const stickers = group.items.map((entry) => {
-        const rating = entry.rating ? " (" + displayRating(entry.rating.value) + ")" : "";
-        return entry.id + rating;
-      });
+      const stickers = group.items.map((entry) => entry.id);
       lines.push(group.name + (group.cardType ? " (" + group.cardType + ")" : "") + ": " + stickers.join(", "));
     }
     return lines.join("\n");
