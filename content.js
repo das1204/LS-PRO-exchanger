@@ -99,6 +99,7 @@
     let ratingIndex = -1;
     let soughtIndex = -1;
     let offeredIndex = -1;
+    let typeIndex = -1;
     for (const row of rows.slice(0, 8)) {
       const cells = [...row.querySelectorAll("th,td")];
       const labels = cells.map((cell) => cell.textContent.replace(/\s+/g, " ").trim().toLowerCase());
@@ -108,6 +109,7 @@
         header = row; numberIndex = number; ratingIndex = rating;
         soughtIndex = labels.findIndex((label) => label === "ищут");
         offeredIndex = labels.findIndex((label) => label === "меняют");
+        typeIndex = labels.findIndex((label) => /^(тип|type|вид)$/.test(label));
         break;
       }
     }
@@ -125,13 +127,16 @@
       const colorSource = ratingCell.querySelector("[style], [color]") || ratingCell;
       const colorClasses = [...new Set([...ratingCell.classList, ...colorSource.classList])]
         .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));
-      ratings.set(id, {
+      const entry = {
         value: hasRating ? rating : "",
         color: colorSource.style?.color || colorSource.getAttribute("color") || "",
         colorClasses,
         sought: soughtIndex >= 0 ? cells[soughtIndex]?.textContent.trim() : "",
         offered: offeredIndex >= 0 ? cells[offeredIndex]?.textContent.trim() : ""
-      });
+      };
+      const cardType = typeIndex >= 0 ? cells[typeIndex]?.textContent.trim() : "";
+      ratings.set(id, entry);
+      if (cardType) ratings.set(checklistKey(id, cardType), entry);
     }
     return ratings;
   }
@@ -148,7 +153,7 @@
     return checklistCache.get(collectionUrl);
   }
   function makeRatingBadge(rating) {
-    if (!rating) return null;
+    if (!rating || !rating.value) return null;
     const badge = document.createElement("span");
     badge.className = BADGE_CLASS;
     badge.dataset.lspeInjected = "true";
@@ -163,18 +168,20 @@
     badge.title = parts.join(". ");
     return badge;
   }
-  function selectionKey(collection, id) { return collection + "\u001f" + normalizeId(id); }
-  function selectedHas(side, collection, id) { return selected[side].has(selectionKey(collection, id)); }
+  function checklistKey(id, cardType) { return normalizeId(cardType) + "\u001f" + normalizeId(id); }
+  function getRating(ratings, id, cardType = "") { return (cardType && ratings.get(checklistKey(id, cardType))) || ratings.get(normalizeId(id)); }
+  function selectionKey(collection, id, cardType = "") { return collection + "\u001f" + normalizeId(cardType) + "\u001f" + normalizeId(id); }
+  function selectedHas(side, collection, id, cardType = "") { return selected[side].has(selectionKey(collection, id, cardType)); }
   function refreshSelectedStates() {
     document.querySelectorAll("[data-lspe-key]").forEach((element) => {
       const side = element.dataset.lspeSide;
-      const isSelected = selectedHas(side, element.dataset.lspeCollection, element.dataset.lspeId);
+      const isSelected = selectedHas(side, element.dataset.lspeCollection, element.dataset.lspeId, element.dataset.lspeType);
       element.setAttribute("aria-pressed", String(isSelected));
       element.classList.toggle("lspe-selected", isSelected);
     });
   }
   function toggleSelection(entry) {
-    const key = selectionKey(entry.collection, entry.id);
+    const key = selectionKey(entry.collection, entry.id, entry.cardType);
     const sideItems = selected[entry.side];
     if (sideItems.has(key)) sideItems.delete(key);
     else sideItems.set(key, entry);
@@ -185,16 +192,17 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = SELECTABLE_CLASS;
-    button.dataset.lspeKey = selectionKey(entry.collection, entry.id);
+    button.dataset.lspeKey = selectionKey(entry.collection, entry.id, entry.cardType);
+    button.dataset.lspeType = entry.cardType || "";
     button.dataset.lspeSide = entry.side;
     button.dataset.lspeCollection = entry.collection;
     button.dataset.lspeId = entry.id;
-    button.setAttribute("aria-pressed", String(selectedHas(entry.side, entry.collection, entry.id)));
+    button.setAttribute("aria-pressed", String(selectedHas(entry.side, entry.collection, entry.id, entry.cardType)));
     button.title = entry.collectionName + ": " + entry.id + ". Нажмите, чтобы добавить или убрать из предложения.";
     button.append(document.createTextNode(label));
     const badge = makeRatingBadge(rating);
     if (badge) button.append(badge);
-    if (selectedHas(entry.side, entry.collection, entry.id)) button.classList.add("lspe-selected");
+    if (selectedHas(entry.side, entry.collection, entry.id, entry.cardType)) button.classList.add("lspe-selected");
     button.addEventListener("click", () => toggleSelection(entry));
     return button;
   }
@@ -213,7 +221,7 @@
       const terminator = original[end + spaces];
       if (terminator !== undefined && !/[,;.()]|\s/.test(terminator)) continue;
       if (original[end] === ":") continue;
-      const rating = ratings.get(normalizeId(match[0]));
+      const rating = getRating(ratings, match[0], cardType);
       if (!rating) continue;
       fragment.append(document.createTextNode(original.slice(last, match.index)));
       const id = match[0];
@@ -229,15 +237,16 @@
   function decorateCardLink(link, ratings) {
     const { element, id, collection, collectionName, side, cardType } = link;
     if (element.dataset.lspeBound === "true") return 0;
-    const rating = ratings.get(normalizeId(id));
+    const rating = getRating(ratings, id, cardType);
     if (!rating) return 0;
     element.dataset.lspeBound = "true";
     const entry = { id, collection, collectionName, side, rating, cardType };
-    element.dataset.lspeKey = selectionKey(collection, id);
+    element.dataset.lspeKey = selectionKey(collection, id, cardType);
+    element.dataset.lspeType = cardType || "";
     element.dataset.lspeSide = side;
     element.dataset.lspeCollection = collection;
     element.dataset.lspeId = id;
-    element.setAttribute("aria-pressed", String(selectedHas(side, collection, id)));
+    element.setAttribute("aria-pressed", String(selectedHas(side, collection, id, cardType)));
     element.setAttribute("aria-label", (element.textContent.trim() || id) + ", " + collectionName + ". Нажмите, чтобы добавить или убрать из предложения.");
     element.classList.add("lspe-selectable-link");
     element.addEventListener("click", (event) => {
@@ -355,9 +364,9 @@
     for (const group of collectionGroups(items)) {
       const stickers = group.items.map((entry) => {
         const rating = entry.rating ? " (" + displayRating(entry.rating.value) + ")" : "";
-        return (entry.cardType ? entry.cardType + " " : "") + entry.id + rating;
+        return entry.id + rating;
       });
-      lines.push(group.name + ": " + stickers.join(", "));
+      lines.push(group.name + (group.cardType ? " (" + group.cardType + ")" : "") + ": " + stickers.join(", "));
     }
     return lines.join("\n");
   }
