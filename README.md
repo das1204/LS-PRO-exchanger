@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://www.laststicker.ru/">
-    <img src="https://www.laststicker.ru/i/ls-logo-hd.png" alt="LastSticker" width="230">
+    <img src="assets/ls-pro-exchanger.svg" alt="LS PRO exchanger" width="420">
   </a>
 </p>
 
