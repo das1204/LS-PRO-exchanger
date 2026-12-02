@@ -15,6 +15,22 @@
   padding: 0 1px;
   white-space: nowrap;
 }
+.lspe-add-all {
+  appearance: none;
+  background: #f7f9fc;
+  border: 1px solid #aac2e0;
+  border-radius: 3px;
+  color: #1554a4;
+  cursor: pointer;
+  display: inline-block;
+  font: inherit;
+  font-size: 0.9em;
+  margin-left: 6px;
+  padding: 1px 5px;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.lspe-add-all:hover { background: #e8f1ff; }
 .lspe-sticker:hover, .lspe-proposal-item:hover, .lspe-selectable-link:hover {
   background: #fff3a8;
   outline: 1px solid #d5bd57;
