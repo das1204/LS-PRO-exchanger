@@ -1,0 +1,35 @@
+#lsr-rating-note {
+  margin: 8px auto 10px;
+  width: min(90%, 980px);
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #d6e1ea;
+  border-radius: 4px;
+  background: #f3f7fa;
+  color: #435466;
+  font: 12px/1.4 Arial, sans-serif;
+}
+
+#lsr-rating-note[data-state="ready"] {
+  border-color: #b7d9c2;
+  background: #f1f8f3;
+  color: #285d38;
+}
+
+#lsr-rating-note[data-state="empty"] {
+  border-color: #ecd7aa;
+  background: #fff9eb;
+  color: #765a1c;
+}
+
+.lsr-rating {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #eaf0f6;
+  color: #42566b;
+  font: 11px/1.35 Arial, sans-serif;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
