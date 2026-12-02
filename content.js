@@ -378,7 +378,12 @@
         if (!byType.has(type)) byType.set(type, []);
         byType.get(type).push(entry);
       }
-      for (const [type, typedItems] of byType) {
+      const orderedTypes = [...byType.entries()].sort(([typeA], [typeB]) => {
+        if (!typeA) return -1;
+        if (!typeB) return 1;
+        return typeA.localeCompare(typeB, "ru", { numeric: true, sensitivity: "base" });
+      });
+      for (const [type, typedItems] of orderedTypes) {
         typedItems.sort((a, b) => a.id.localeCompare(b.id, "ru", { numeric: true, sensitivity: "base" }));
         const list = document.createElement("div");
         list.className = "lspe-proposal-items";
