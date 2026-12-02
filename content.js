@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const PRODUCT_NAME = "LS-PRO-exchanger";
-  const PROJECT_LINK_PLACEHOLDER = "[ссылка на проект будет добавлена после публикации]";
+  const PROJECT_LINK = "https://github.com/das1204/LS-PRO-exchanger";
   const BADGE_CLASS = "lspe-rating";
   const SELECTABLE_CLASS = "lspe-sticker";
   const PROPOSAL_TABLE_ID = "lspe-proposal-table";
@@ -71,12 +71,11 @@
           return;
         }
         const cardId = getCardIdFromUrl(node.href);
-        // A type label may itself be an anchor, followed by a separate ':'
-        // text node. Keep it as context for the IDs that follow that marker.
+        // Type names such as "Gold foil" can be links, with the colon in
+        // the anchor, in a sibling text node, or separated by markup.
         if (!cardId && currentCollection) {
-          const label = (node.textContent || "").match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*$/u);
-          const nextText = node.nextSibling?.textContent || "";
-          if (label && /^\s*:/.test(nextText)) currentCardType = label[1].trim();
+          const label = (node.textContent || "").match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:?\s*$/u);
+          if (label) currentCardType = label[1].trim();
         }
         // Some exchange-table layouts put the type label inside the card link
         // itself (for example, "Foil: ABC"), so it never appears as a text
@@ -470,7 +469,7 @@
       "",
       formatSideMessage("fromYou", "От Вас"),
       "",
-      "Предложение составлено при помощи " + PRODUCT_NAME + " (" + PROJECT_LINK_PLACEHOLDER + ")."
+      "Предложение составлено при помощи " + PRODUCT_NAME + " (" + PROJECT_LINK + ")."
     ].join("\n");
   }
   function findMessageField() {
