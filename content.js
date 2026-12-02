@@ -62,6 +62,17 @@
     let currentCollection = "";
     let currentCollectionName = "";
     let currentCardType = "";
+    function followingText(node) {
+      let current = node;
+      while (current && current !== cell) {
+        for (let sibling = current.nextSibling; sibling; sibling = sibling.nextSibling) {
+          const text = sibling.nodeType === Node.TEXT_NODE ? sibling.data : sibling.textContent || "";
+          if (text.trim()) return text;
+        }
+        current = current.parentNode;
+      }
+      return "";
+    }
     function visit(node) {
       if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "A") {
         if (isCollectionUrl(node.href)) {
@@ -72,11 +83,7 @@
         }
         const linkText = (node.textContent || "").trim();
         const typeLabel = linkText.match(/^([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:?$/u);
-        let nextSibling = node.nextSibling;
-        while (nextSibling?.nodeType === Node.TEXT_NODE && !nextSibling.data.trim()) {
-          nextSibling = nextSibling.nextSibling;
-        }
-        const nextText = nextSibling?.textContent || "";
+        const nextText = followingText(node);
         // Type links may have card-shaped URLs, so recognize the visible label
         // and its colon before trying to parse the link as a card ID.
         if (currentCollection && typeLabel && (/:\s*$/.test(linkText) || /^\s*:/.test(nextText))) {
@@ -111,6 +118,10 @@
     visit(cell);
     return { segments, cardLinks };
   }
+  function normalizeChecklistType(value) {
+    const type = String(value || "").replace(/\s+/g, " ").trim();
+    return type === "-" ? "" : type;
+  }
   function parseChecklist(html) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const table = doc.querySelector("#checklist");
@@ -131,7 +142,7 @@
         header = row; numberIndex = number; ratingIndex = rating;
         soughtIndex = labels.findIndex((label) => label === "ищут");
         offeredIndex = labels.findIndex((label) => label === "меняют");
-        typeIndex = labels.findIndex((label) => /^(тип|type|вид)$/.test(label));
+        typeIndex = labels.findIndex((label) => /^(?:тип(?:\s+карточки)?|type|card\s+type|вид)$/.test(label));
         break;
       }
     }
@@ -151,12 +162,13 @@
         .filter((name) => /(?:rating|rate|rare|rarity|demand|color|green|yellow|orange|red)/i.test(name));
       const entry = {
         value: rating,
+        cardType: typeIndex >= 0 ? normalizeChecklistType(cells[typeIndex]?.textContent) : "",
         color: colorSource.style?.color || colorSource.getAttribute("color") || "",
         colorClasses,
         sought: soughtIndex >= 0 ? cells[soughtIndex]?.textContent.trim() : "",
         offered: offeredIndex >= 0 ? cells[offeredIndex]?.textContent.trim() : ""
       };
-      const cardType = typeIndex >= 0 ? cells[typeIndex]?.textContent.trim() : "";
+      const cardType = entry.cardType;
       ratings.set(id, entry);
       if (cardType) ratings.set(checklistKey(id, cardType), entry);
     }
@@ -273,7 +285,8 @@
       if (!rating) continue;
       fragment.append(document.createTextNode(original.slice(last, match.index)));
       const id = match[0];
-      const entry = { id, collection, collectionName, side, rating, cardType };
+      const effectiveCardType = normalizeChecklistType(cardType) || rating.cardType || "";
+      const entry = { id, collection, collectionName, side, rating, cardType: effectiveCardType };
       fragment.append(makeTopSticker(entry, rating, id));
       ensureCollectionAddAll(collectionAnchorFor(node, collection), entry);
       last = end;
@@ -290,14 +303,15 @@
     const rating = getRating(ratings, id, cardType);
     if (!rating) return 0;
     element.dataset.lspeBound = "true";
-    const entry = { id, collection, collectionName, side, rating, cardType };
+    const effectiveCardType = normalizeChecklistType(cardType) || rating.cardType || "";
+    const entry = { id, collection, collectionName, side, rating, cardType: effectiveCardType };
     ensureCollectionAddAll(collectionAnchorFor(element, collection), entry);
-    element.dataset.lspeKey = selectionKey(collection, id, cardType);
-    element.dataset.lspeType = cardType || "";
+    element.dataset.lspeKey = selectionKey(collection, id, effectiveCardType);
+    element.dataset.lspeType = effectiveCardType;
     element.dataset.lspeSide = side;
     element.dataset.lspeCollection = collection;
     element.dataset.lspeId = id;
-    element.setAttribute("aria-pressed", String(selectedHas(side, collection, id, cardType)));
+    element.setAttribute("aria-pressed", String(selectedHas(side, collection, id, effectiveCardType)));
     element.setAttribute("aria-label", (element.textContent.trim() || id) + ", " + collectionName + ". Нажмите, чтобы добавить или убрать из предложения.");
     element.classList.add("lspe-selectable-link");
     element.addEventListener("click", (event) => {
