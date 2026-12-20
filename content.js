@@ -5,7 +5,6 @@
   const BADGE_CLASS = "lspe-rating";
   const SELECTABLE_CLASS = "lspe-sticker";
   const PROPOSAL_TABLE_ID = "lspe-proposal-table";
-  const checklistCache = new Map();
   const selected = { fromMe: new Map(), fromYou: new Map() };
 
   const normalizeId = (value) => String(value || "").replace(/\u00a0/g, " ").trim().toUpperCase();
@@ -56,12 +55,47 @@
       return match ? decodeURIComponent(match[1]) : "";
     } catch { return ""; }
   }
+  function getGrayStickerBackground(element, cell) {
+    for (let source = element; source && source !== cell; source = source.parentElement) {
+      const color = getComputedStyle(source).backgroundColor;
+      const channels = color.match(/^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/);
+      if (!channels || (channels[4] !== undefined && Number(channels[4]) === 0)) continue;
+      const [, red, green, blue] = channels;
+      return red === green && green === blue && Number(red) > 0 && Number(red) < 255 ? color : "";
+    }
+    return "";
+  }
+  function getCardTextElement(link, id) {
+    const textNodes = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+    let firstTextElement = link;
+    let foundText = false;
+    for (let node = textNodes.nextNode(); node; node = textNodes.nextNode()) {
+      const text = node.data.trim();
+      if (!text) continue;
+      if (normalizeId(text) === normalizeId(id)) return node.parentElement;
+      if (!foundText) {
+        firstTextElement = node.parentElement;
+        foundText = true;
+      }
+    }
+    return firstTextElement;
+  }
+  function getStickerAppearance(element, cell) {
+    const { fontSize, fontFamily } = getComputedStyle(element);
+    return { fontSize, fontFamily, grayBackground: getGrayStickerBackground(element, cell) };
+  }
   function collectCellSegments(cell, side) {
     const segments = [];
     const cardLinks = [];
     let currentCollection = "";
     let currentCollectionName = "";
     let currentCardType = "";
+    let recentText = "";
+    function rememberLabel(text) {
+      recentText = (recentText + text).slice(-160);
+      const labels = [...recentText.matchAll(/(?:^|[\n,;])\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*/gu)];
+      if (labels.length) currentCardType = labels.at(-1)[1].trim();
+    }
     function followingText(node) {
       let current = node;
       while (current && current !== cell) {
@@ -79,6 +113,7 @@
           currentCollection = new URL(node.href, location.origin).href;
           currentCollectionName = (node.textContent || "").trim() || currentCollection;
           currentCardType = "";
+          recentText = "";
           return;
         }
         const linkText = (node.textContent || "").trim();
@@ -98,18 +133,26 @@
         if (linkType) currentCardType = linkType[1].trim();
         if (currentCollection && cardId) cardLinks.push({
           element: node, id: cardId, collection: currentCollection, collectionName: currentCollectionName, side,
-          cardType: currentCardType
+          cardType: currentCardType, appearance: getStickerAppearance(getCardTextElement(node, cardId), cell)
         });
         return;
       }
+      if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "BR") {
+        rememberLabel("\n");
+        return;
+      }
       if (node.nodeType === Node.TEXT_NODE) {
+        if (currentCollection) rememberLabel(node.data);
         // Type markers can be split across nodes/elements ("Foil" + ":").
         const markerOnly = node.data.match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*$/u);
         if (currentCollection && markerOnly) currentCardType = markerOnly[1].trim();
         if (currentCollection && node.data.trim()) {
           const typePrefix = node.data.match(/^\s*([\p{L}][\p{L}\p{N} _.-]{0,23})\s*:\s*/u);
           if (typePrefix) currentCardType = typePrefix[1].trim();
-          segments.push({ node, collection: currentCollection, collectionName: currentCollectionName, side, cardType: currentCardType });
+          segments.push({
+            node, collection: currentCollection, collectionName: currentCollectionName, side,
+            cardType: currentCardType, appearance: getStickerAppearance(node.parentElement, cell)
+          });
         }
         return;
       }
@@ -123,8 +166,9 @@
     return type === "-" ? "" : type;
   }
   function parseChecklist(html) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const table = doc.querySelector("#checklist");
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const table = template.content.querySelector("#checklist");
     if (!table) return new Map();
     const rows = [...table.querySelectorAll("tr")];
     let header = null;
@@ -148,6 +192,7 @@
     }
     if (!header) return new Map();
     const ratings = new Map();
+    const ambiguousIds = new Set();
     for (const row of rows) {
       if (row === header) continue;
       const cells = [...row.querySelectorAll("th,td")];
@@ -155,7 +200,6 @@
       const id = normalizeId(cells[numberIndex].textContent);
       const rating = cells[ratingIndex].textContent.trim();
       if (!/^[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?$/.test(id) || !/^\d+(?:[.,]\d+)?$/.test(rating)) continue;
-      const hasRating = true;
       const ratingCell = cells[ratingIndex];
       const colorSource = ratingCell.querySelector("[style], [color]") || ratingCell;
       const colorClasses = [...new Set([...ratingCell.classList, ...colorSource.classList])]
@@ -169,22 +213,30 @@
         offered: offeredIndex >= 0 ? cells[offeredIndex]?.textContent.trim() : ""
       };
       const cardType = entry.cardType;
-      ratings.set(id, entry);
+      const previous = ratings.get(id);
+      if (!cardType) {
+        ratings.set(id, entry);
+        ambiguousIds.delete(id);
+      } else if (!ambiguousIds.has(id) && (!previous || previous.cardType)) {
+        if (previous && normalizeId(previous.cardType) !== normalizeId(cardType)) {
+          ratings.delete(id);
+          ambiguousIds.add(id);
+        } else {
+          ratings.set(id, entry);
+        }
+      }
       if (cardType) ratings.set(checklistKey(id, cardType), entry);
     }
     return ratings;
   }
-  function getChecklist(collectionUrl, signal) {
-    if (!checklistCache.has(collectionUrl)) {
-      const request = fetch(collectionUrl, { credentials: "same-origin", signal })
-        .then((response) => {
-          if (!response.ok) throw new Error("HTTP " + response.status);
-          return response.text();
-        })
-        .then(parseChecklist).catch(() => new Map());
-      checklistCache.set(collectionUrl, request);
+  async function getChecklist(collectionUrl, signal) {
+    try {
+      const response = await fetch(collectionUrl, { credentials: "same-origin", signal });
+      if (!response.ok) return new Map();
+      return parseChecklist(await response.text());
+    } catch {
+      return new Map();
     }
-    return checklistCache.get(collectionUrl);
   }
   function makeRatingBadge(rating) {
     if (!rating || !rating.value) return null;
@@ -203,7 +255,14 @@
     return badge;
   }
   function checklistKey(id, cardType) { return normalizeId(cardType) + "\u001f" + normalizeId(id); }
-  function getRating(ratings, id, cardType = "") { return (cardType && ratings.get(checklistKey(id, cardType))) || ratings.get(normalizeId(id)); }
+  function getRating(ratings, id, cardType = "") {
+    if (cardType) {
+      const typed = ratings.get(checklistKey(id, cardType));
+      if (typed) return typed;
+    }
+    const fallback = ratings.get(normalizeId(id));
+    return fallback;
+  }
   function selectionKey(collection, id, cardType = "") { return collection + "\u001f" + normalizeId(cardType) + "\u001f" + normalizeId(id); }
   function selectedHas(side, collection, id, cardType = "") { return selected[side].has(selectionKey(collection, id, cardType)); }
   function refreshSelectedStates() {
@@ -267,7 +326,8 @@
     return button;
   }
   function decorateTextNode(segment, ratings) {
-    const { node, collection, collectionName, side, cardType } = segment;
+    const { node, collection, collectionName, side, cardType, appearance } = segment;
+    const { grayBackground } = appearance;
     if (!node.isConnected || node.parentElement?.closest("." + BADGE_CLASS + ", ." + SELECTABLE_CLASS)) return 0;
     const original = node.data;
     const expression = /[A-Za-z0-9][A-Za-z0-9._-]{0,62}/g;
@@ -281,12 +341,12 @@
       const terminator = original[end + spaces];
       if (terminator !== undefined && !/[,;.()]|\s/.test(terminator)) continue;
       if (original[end] === ":") continue;
-      const rating = getRating(ratings, match[0], cardType);
+      const rating = getRating(ratings, match[0], grayBackground ? cardType : "");
       if (!rating) continue;
       fragment.append(document.createTextNode(original.slice(last, match.index)));
       const id = match[0];
-      const effectiveCardType = normalizeChecklistType(cardType) || rating.cardType || "";
-      const entry = { id, collection, collectionName, side, rating, cardType: effectiveCardType };
+      const effectiveCardType = grayBackground ? normalizeChecklistType(cardType) : "";
+      const entry = { id, collection, collectionName, side, rating, cardType: effectiveCardType, appearance };
       fragment.append(makeTopSticker(entry, rating, id));
       ensureCollectionAddAll(collectionAnchorFor(node, collection), entry);
       last = end;
@@ -298,13 +358,14 @@
     return added;
   }
   function decorateCardLink(link, ratings) {
-    const { element, id, collection, collectionName, side, cardType } = link;
+    const { element, id, collection, collectionName, side, cardType, appearance } = link;
+    const { grayBackground } = appearance;
     if (element.dataset.lspeBound === "true") return 0;
-    const rating = getRating(ratings, id, cardType);
+    const rating = getRating(ratings, id, grayBackground ? cardType : "");
     if (!rating) return 0;
     element.dataset.lspeBound = "true";
-    const effectiveCardType = normalizeChecklistType(cardType) || rating.cardType || "";
-    const entry = { id, collection, collectionName, side, rating, cardType: effectiveCardType };
+    const effectiveCardType = grayBackground ? normalizeChecklistType(cardType) : "";
+    const entry = { id, collection, collectionName, side, rating, cardType: effectiveCardType, appearance };
     ensureCollectionAddAll(collectionAnchorFor(element, collection), entry);
     element.dataset.lspeKey = selectionKey(collection, id, effectiveCardType);
     element.dataset.lspeType = effectiveCardType;
@@ -327,18 +388,6 @@
       }
     }
     return 1;
-  }
-  function collectionGroups(entries) {
-    const groups = new Map();
-    for (const entry of entries) {
-      const key = entry.collection + "\u001f" + (entry.cardType || "");
-      if (!groups.has(key)) groups.set(key, { name: entry.collectionName, cardType: entry.cardType || "", items: [] });
-      groups.get(key).items.push(entry);
-    }
-    return [...groups.values()].map((group) => ({
-      ...group,
-      items: group.items.sort((a, b) => a.id.localeCompare(b.id, "ru", { numeric: true, sensitivity: "base" }))
-    }));
   }
   function renderSide(targetCell, items) {
     targetCell.replaceChildren();
@@ -387,16 +436,27 @@
         typedItems.sort((a, b) => a.id.localeCompare(b.id, "ru", { numeric: true, sensitivity: "base" }));
         const list = document.createElement("div");
         list.className = "lspe-proposal-items";
+        const appearance = typedItems[0].appearance;
+        list.style.fontSize = appearance.fontSize;
+        list.style.fontFamily = appearance.fontFamily;
         if (type) {
           const typeHeading = document.createElement("div");
           typeHeading.className = "lspe-card-type";
-          typeHeading.textContent = type + ":";
+          typeHeading.textContent = type + ": ";
           list.append(typeHeading);
         }
-        for (const entry of typedItems) {
+        for (const [index, entry] of typedItems.entries()) {
+          if (index > 0) list.append(document.createTextNode(", "));
           const button = document.createElement("button");
           button.type = "button";
           button.className = "lspe-proposal-item";
+          const { fontSize, fontFamily, grayBackground } = entry.appearance;
+          button.style.fontSize = fontSize;
+          button.style.fontFamily = fontFamily;
+          if (grayBackground) {
+            button.classList.add("lspe-gray-sticker");
+            button.style.backgroundColor = grayBackground;
+          }
           button.textContent = entry.id;
           button.title = "Нажмите, чтобы убрать карточку из предложения";
           const badge = makeRatingBadge(entry.rating);
@@ -422,9 +482,10 @@
     return [...document.querySelectorAll("a")].find((link) => /закрыть окно/i.test(link.textContent || "")) || null;
   }
   function createProposalUI(exchangeTable) {
-    const table = document.createElement("table");
+    const table = exchangeTable.cloneNode(false);
+    table.removeAttribute("id");
     table.id = PROPOSAL_TABLE_ID;
-    table.className = "lspe-proposal-table";
+    table.classList.add("lspe-proposal-table");
     const caption = document.createElement("caption");
     caption.className = "lspe-proposal-title";
     caption.textContent = "Предложить обмен";
@@ -438,10 +499,12 @@
       caption.style.textAlign = pageTitleStyle.textAlign;
     }
     table.append(caption);
-    const exchangeWidth = exchangeTable.getBoundingClientRect().width;
-    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-    if (exchangeWidth > 0 && viewportWidth > 0) {
-      table.style.width = ((exchangeWidth / viewportWidth) * 100).toFixed(2) + "vw";
+    const sourceCell = exchangeTable.querySelector("td.swap_numbers") || exchangeTable.querySelector("td");
+    if (sourceCell) {
+      const sourceStyle = getComputedStyle(sourceCell);
+      table.style.fontFamily = sourceStyle.fontFamily;
+      table.style.fontSize = sourceStyle.fontSize;
+      table.style.lineHeight = sourceStyle.lineHeight;
     }
     const thead = document.createElement("thead");
     const headerRow = document.createElement("tr");
@@ -460,8 +523,7 @@
     table.append(tbody);
 
     const closeLink = findCloseLink();
-    if (closeLink) closeLink.insertAdjacentElement("beforebegin", table);
-    else exchangeTable.insertAdjacentElement("afterend", table);
+    exchangeTable.insertAdjacentElement("afterend", table);
 
     const prepareButton = document.createElement("button");
     prepareButton.type = "button";
@@ -496,9 +558,9 @@
     const sortIds = (ids) => ids.sort((a, b) => a.localeCompare(b, "ru", { numeric: true, sensitivity: "base" }));
     for (const collection of collections.values()) {
       lines.push(collection.name + ":");
-      if (collection.ordinary.length) lines.push(sortIds(collection.ordinary).join(", "));
+      if (collection.ordinary.length) lines.push("- " + sortIds(collection.ordinary).join(", "));
       for (const [cardType, ids] of collection.types) {
-        lines.push(cardType + ": " + sortIds(ids).join(", "));
+        lines.push("- " + cardType + ": " + sortIds(ids).join(", "));
       }
     }
     return lines.join("\n");
@@ -516,8 +578,8 @@
   }
   function findMessageField() {
     const documents = [];
-    try { if (window.opener && !window.opener.closed) documents.push(window.opener.document); } catch {}
-    try { if (window.parent && window.parent !== window) documents.push(window.parent.document); } catch {}
+    try { if (window.opener && !window.opener.closed) documents.push(window.opener.document); } catch { /* Cross-origin window access may be blocked. */ }
+    try { if (window.parent && window.parent !== window) documents.push(window.parent.document); } catch { /* Cross-origin window access may be blocked. */ }
     documents.push(document);
     for (const doc of documents) {
       const fields = [...doc.querySelectorAll("textarea:not([disabled]):not([readonly])")]
@@ -543,11 +605,24 @@
     field.dispatchEvent(new Event("change", { bubbles: true }));
     field.focus();
     if (status) status.textContent = "Шаблон добавлен в поле сообщения. Проверьте и отправьте его вручную.";
+    selected.fromMe.clear();
+    selected.fromYou.clear();
+    for (const anchor of document.querySelectorAll("a")) {
+      if (!anchor.__lspeAddAllEntries) continue;
+      anchor.__lspeAddAllEntries.clear();
+      delete anchor.__lspeAddAllEntries;
+      if (anchor.nextElementSibling?.classList.contains("lspe-add-all")) anchor.nextElementSibling.remove();
+    }
+    if (field.ownerDocument !== document && window.opener && !window.opener.closed) {
+      window.close();
+      return;
+    }
+    renderProposalTable();
+    refreshSelectedStates();
   }
-  async function enhanceExchange() {
-    if (document.visibilityState !== "visible") return;
+  async function enhanceVisibleExchange() {
     const exchangeTable = locateExchangeTable();
-    if (!exchangeTable) return;
+    if (!exchangeTable) return true;
     const controller = new AbortController();
     const stopWhenHidden = () => {
       if (document.visibilityState !== "visible") controller.abort();
@@ -564,18 +639,45 @@
       ]))];
       const maps = new Map();
       for (const url of urls) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return false;
         maps.set(url, await getChecklist(url, controller.signal));
       }
-      if (controller.signal.aborted || document.visibilityState !== "visible") return;
+      if (controller.signal.aborted || document.visibilityState !== "visible") return false;
       for (const { segments, cardLinks } of cellData) {
         for (const segment of segments) decorateTextNode(segment, maps.get(segment.collection) || new Map());
         for (const cardLink of cardLinks) decorateCardLink(cardLink, maps.get(cardLink.collection) || new Map());
       }
       createProposalUI(exchangeTable);
+      return true;
     } finally {
       document.removeEventListener("visibilitychange", stopWhenHidden);
       window.removeEventListener("pagehide", stopOnNavigation);
+    }
+  }
+  async function enhanceExchange() {
+    let leaving = false;
+    const onPageHide = () => { leaving = true; };
+    window.addEventListener("pagehide", onPageHide);
+    try {
+      while (!leaving) {
+        if (document.visibilityState !== "visible") {
+          await new Promise((resolve) => {
+            const finish = () => {
+              document.removeEventListener("visibilitychange", onVisibility);
+              window.removeEventListener("pagehide", finish);
+              resolve();
+            };
+            const onVisibility = () => {
+              if (document.visibilityState === "visible") finish();
+            };
+            document.addEventListener("visibilitychange", onVisibility);
+            window.addEventListener("pagehide", finish, { once: true });
+          });
+        }
+        if (leaving || await enhanceVisibleExchange()) return;
+      }
+    } finally {
+      window.removeEventListener("pagehide", onPageHide);
     }
   }
   enhanceExchange();

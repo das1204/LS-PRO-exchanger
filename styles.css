@@ -61,8 +61,6 @@
   font: inherit;
   margin: 10px auto 4px;
   table-layout: fixed;
-  width: 100%;
-  max-width: 100%;
 }
 #lspe-proposal-table caption {
   font: inherit;
@@ -83,6 +81,10 @@
   padding-top: 4px;
 }
 .lspe-collection-name { display: block; margin-bottom: 2px; }
-.lspe-proposal-items { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.lspe-proposal-items { display: block; }
+.lspe-card-type { display: inline; }
+.lspe-proposal-item.lspe-gray-sticker { background-color: #ccc; }
 .lspe-prepare-message { cursor: pointer; font: inherit; margin-left: 12px; }
 #lspe-message-status { display: block; margin: 5px auto; max-width: 90%; }
+
+#lspe-proposal-table th, #lspe-proposal-table td { font-family: inherit; font-size: inherit; line-height: inherit; }

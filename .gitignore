@@ -1,0 +1,26 @@
+# Dependencies and caches
+node_modules/
+.pnpm-store/
+.cache/
+__pycache__/
+*.py[cod]
+
+# Local builds and test output
+dist/
+*.zip
+test-results/
+playwright-report/
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+!.env.example
+
+# Original logo drafts
+imgs/logo/*
+!imgs/logo/laststicker-pro-exchander.png

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LS-PRO-exchanger",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Интерактивный подбор обмена и рейтинг карточек на LastSticker.",
   "content_scripts": [
     {
@@ -9,9 +9,38 @@
         "https://www.laststicker.ru/users/*/exchange/*",
         "https://laststicker.ru/users/*/exchange/*"
       ],
-      "js": ["content.js"],
-      "css": ["styles.css"],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.laststicker.ru/*",
+        "https://laststicker.ru/*"
+      ],
+      "exclude_matches": [
+        "https://www.laststicker.ru/cards/*",
+        "https://laststicker.ru/cards/*"
+      ],
+      "js": [
+        "brand.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "imgs/pro-mark.png"
+      ],
+      "matches": [
+        "https://www.laststicker.ru/*",
+        "https://laststicker.ru/*"
+      ]
     }
   ]
 }
